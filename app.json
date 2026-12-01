@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Expense Manage",
+    "slug": "expense_manage",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/app_icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/app_icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.jeni_kalathiya.expense_manage"
+    },
+    "web": {
+      "favicon": "./assets/app_icon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/app_icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
+      "./plugins/withWindowsCmakePathLimit",
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Expense Manage to use a photo for your profile.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
