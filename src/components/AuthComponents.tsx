@@ -1,4 +1,4 @@
-﻿import { StatusBar } from 'expo-status-bar';
+import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import {
   KeyboardAvoidingView,

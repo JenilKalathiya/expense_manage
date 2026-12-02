@@ -1,0 +1,96 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { House, ReceiptText, UserRound, type LucideIcon } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AccountScreen from './AccountScreen';
+import ExpenseScreen from './ExpenseScreen';
+import HomeScreen from './HomeScreen';
+import { colors } from '../constants/theme';
+import { transactions as sampleTransactions, type Transaction } from '../data/transactions';
+
+type Tab = 'Home' | 'Expense' | 'Account';
+
+type MainTabScreenProps = {
+  onSignOut: () => void;
+};
+
+const tabIcons: Record<Tab, LucideIcon> = {
+  Home: House,
+  Expense: ReceiptText,
+  Account: UserRound,
+};
+
+export default function MainTabScreen({ onSignOut }: MainTabScreenProps) {
+  const [activeTab, setActiveTab] = useState<Tab>('Home');
+  const [transactions, setTransactions] = useState<Transaction[]>(sampleTransactions);
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.content}>
+        {activeTab === 'Home' ? <HomeScreen transactions={transactions} onViewAll={() => setActiveTab('Expense')} /> : null}
+        {activeTab === 'Expense' ? <ExpenseScreen transactions={transactions} onAdd={(transaction) => setTransactions((current) => [transaction, ...current])} /> : null}
+        {activeTab === 'Account' ? <AccountScreen onSignOut={onSignOut} /> : null}
+      </View>
+      <View style={[styles.tabDock, { marginBottom: Math.max(insets.bottom + 10, 10) }]}>
+        {(['Home', 'Expense', 'Account'] as const).map((tab) => {
+          const selected = activeTab === tab;
+          const TabIcon = tabIcons[tab];
+          return (
+            <Pressable
+              key={tab}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={tab}
+              onPress={() => setActiveTab(tab)}
+              style={styles.tabButton}
+            >
+              <View style={[styles.iconBubble, selected && styles.selectedBubble]}>
+                <TabIcon size={21} strokeWidth={selected ? 2.5 : 2} color={selected ? colors.blue : '#A8B0C0'} />
+              </View>
+              <Text style={[styles.tabLabel, selected && styles.selectedTabLabel]}>{tab}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.canvas },
+  content: { flex: 1 },
+  tabDock: {
+    height: 66,
+    marginHorizontal: 22,
+    borderRadius: 20,
+    backgroundColor: colors.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    shadowColor: '#17234B',
+    shadowOpacity: 0.13,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 8,
+  },
+  tabButton: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%' },
+  iconBubble: { width: 36, height: 34, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  selectedBubble: {
+    width: 48,
+    height: 48,
+    marginTop: -25,
+    marginBottom: 5,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E6EAF2',
+    shadowColor: '#17234B',
+    shadowOpacity: 0.15,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+    borderRadius: 24,
+  },
+  tabLabel: { color: '#9AA4B5', fontSize: 10, fontWeight: '600', marginTop: 1 },
+  selectedTabLabel: { color: colors.blue, fontWeight: '800' },
+});
