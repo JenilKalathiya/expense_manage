@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import {
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,23 +13,37 @@ import Svg, { Circle } from "react-native-svg";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
   CircleArrowDown,
   CircleArrowUp,
+  CircleDollarSign,
   CarFront,
   CircleEllipsis,
   GraduationCap,
+  Gift,
   HeartPulse,
   House,
+  Landmark,
+  Laptop,
   ReceiptText,
   ShoppingBag,
   TrendingUp,
   Utensils,
+  Wallet,
   type LucideIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appIcon, colors } from "../constants/theme";
-import { formatCurrency, transactions } from "../data/transactions";
-import { exportTransactions } from "../utils/exportTransactions";
+import { formatCurrency, type Transaction } from "../data/transactions";
+import { useToast } from "../components/AuthComponents";
+import {
+  exportPeriodLabel,
+  exportTransactions,
+  filterTransactionsByPeriod,
+  type ExportFormat,
+  type ExportPeriod,
+} from "../utils/exportTransactions";
 
 const spendingColors = [colors.green, colors.gold, "#D6508A", colors.blue];
 type SpendingPeriod = "Week" | "Month" | "Year";
@@ -42,6 +57,14 @@ const categoryIcons: Record<string, LucideIcon> = {
   Home: House,
   Housing: House,
   Education: GraduationCap,
+  Salary: Wallet,
+  Business: BriefcaseBusiness,
+  Freelance: Laptop,
+  Investments: ChartNoAxesCombined,
+  Investment: ChartNoAxesCombined,
+  Rental: House,
+  Gifts: Gift,
+  Interest: Landmark,
   Other: CircleEllipsis,
   Personal: CircleEllipsis,
 };
@@ -60,27 +83,38 @@ const monthIndexes: Record<string, number> = {
   Dec: 11,
 };
 
-function parseTransactionDate(value: string) {
-  const match = /^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/.exec(value);
-  if (match && monthIndexes[match[2]] !== undefined) {
-    return new Date(Number(match[3]), monthIndexes[match[2]], Number(match[1]));
+function parseTransactionDate(value: unknown) {
+  if (typeof value === "number" || value instanceof Date) {
+    const parsed = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+    return Number.isFinite(parsed.getTime()) ? parsed : null;
+  }
+  if (typeof value !== "string" || !value.trim()) return null;
+  const match = /^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/.exec(value.trim());
+  const month = match?.[2]
+    ? `${match[2][0].toUpperCase()}${match[2].slice(1).toLowerCase()}`
+    : undefined;
+  if (match && month && monthIndexes[month] !== undefined) {
+    return new Date(Number(match[3]), monthIndexes[month], Number(match[1]));
   }
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
 
 export default function HomeScreen({
-  transactions: transactionList = transactions,
+  transactions: transactionList,
   onViewAll,
 }: {
-  transactions?: typeof transactions;
+  transactions: Transaction[];
   onViewAll: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const showToast = useToast();
+  const [exportPeriodVisible, setExportPeriodVisible] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat | null>(null);
   const [currentMonthLabel] = useState(() =>
     new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
   );
-  const [period, setPeriod] = useState<SpendingPeriod>("Month");
+  const [period, setPeriod] = useState<SpendingPeriod>("Week");
   const [chartKind, setChartKind] = useState<"Expense" | "Income">("Expense");
   const income = transactionList
     .filter((item) => item.kind === "Income")
@@ -89,23 +123,33 @@ export default function HomeScreen({
     .filter((item) => item.kind === "Expense")
     .reduce((sum, item) => sum + item.amount, 0);
   const chartCategories = useMemo(() => {
-    const matchingKind = transactionList.filter((item) => item.kind === chartKind);
-    const timestamps = matchingKind
-      .map((item) => parseTransactionDate(item.date)?.getTime())
+    const datedTransactions = transactionList
+      .map((item) => ({ item, date: parseTransactionDate(item.date) }))
+      .filter((entry): entry is { item: Transaction; date: Date } => entry.date !== null);
+    const timestamps = datedTransactions
+      .map(({ date }) => date.getTime())
       .filter((value): value is number => value !== undefined);
-    const latestDate = timestamps.length ? Math.max(...timestamps) : 0;
-    const latest = new Date(latestDate);
-    const matching = matchingKind.filter((item) => {
-      const date = parseTransactionDate(item.date);
-      if (!date) return true;
-      if (period === "Year") return date.getFullYear() === latest.getFullYear();
-      if (period === "Month")
-        return (
-          date.getFullYear() === latest.getFullYear() &&
-          date.getMonth() === latest.getMonth()
-        );
-      return date.getTime() >= latestDate - 6 * 24 * 60 * 60 * 1000;
-    });
+    if (!timestamps.length) return [];
+
+    const latestDate = new Date(Math.max(...timestamps));
+    const start = new Date(latestDate.getFullYear(), latestDate.getMonth(), latestDate.getDate());
+    let end: Date;
+    if (period === "Year") {
+      start.setMonth(0, 1);
+      end = new Date(start.getFullYear() + 1, 0, 1);
+    } else if (period === "Month") {
+      start.setDate(1);
+      end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+    } else {
+      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      end = new Date(start);
+      end.setDate(end.getDate() + 7);
+    }
+
+    const matching = datedTransactions
+      .filter(({ date }) => date >= start && date < end)
+      .map(({ item }) => item)
+      .filter((item) => item.kind === chartKind);
     const totals = new Map<string, number>();
     matching.forEach((item) =>
       totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount),
@@ -119,6 +163,23 @@ export default function HomeScreen({
     (sum, item) => sum + item.value,
     0,
   );
+
+  const chooseExportPeriod = async (exportPeriod: ExportPeriod) => {
+    setExportPeriodVisible(false);
+    if (!exportFormat) return;
+    const filteredTransactions = filterTransactionsByPeriod(transactionList, exportPeriod);
+    if (!filteredTransactions.length) {
+      showToast(`No transactions found for ${exportPeriodLabel[exportPeriod].toLowerCase()}.`, "error");
+      return;
+    }
+    try {
+      await exportTransactions(exportFormat, filteredTransactions, exportPeriodLabel[exportPeriod]);
+      showToast("Your report is ready to share or save.", "success");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not create this report. Please try again.";
+      showToast(message, "error");
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -231,14 +292,14 @@ export default function HomeScreen({
               Category breakdown for this {period.toLowerCase()}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={onViewAll} hitSlop={10}>
-            <Text style={styles.seeMore}>View All</Text>
-          </Pressable>
+         
         </View>
         <View style={styles.categorySpendCard}>
           {chartCategories.length ? chartCategories.map((item, index) => {
             const percentage = periodTotal > 0 ? Math.round((item.value / periodTotal) * 100) : 0;
-            const CategoryIcon = categoryIcons[item.label] ?? CircleEllipsis;
+            const CategoryIcon = item.label === "Other" && chartKind === "Income"
+              ? CircleDollarSign
+              : categoryIcons[item.label] ?? CircleEllipsis;
             const color = spendingColors[index % spendingColors.length];
             return (
               <View key={item.label} style={styles.categorySpendRow}>
@@ -267,27 +328,61 @@ export default function HomeScreen({
         <Text style={styles.exportSectionTitle}>Export report</Text>
         <View style={styles.exportCard}>
           <Text style={styles.exportHint}>
-            Share a copy of all 12 records to save on your device.
+            Choose a format and period to export transactions from your account.
           </Text>
           <View style={styles.exportButtons}>
             <ExportButton
               label="PDF"
               detail="Print-ready"
-              onPress={() => void exportTransactions("pdf")}
+              onPress={() => { setExportFormat("pdf"); setExportPeriodVisible(true); }}
             />
             <ExportButton
-              label="EXV"
+              label="CSV"
               detail="CSV data"
-              onPress={() => void exportTransactions("exv")}
+              onPress={() => { setExportFormat("csv"); setExportPeriodVisible(true); }}
             />
             <ExportButton
               label="XLS"
               detail="Excel sheet"
-              onPress={() => void exportTransactions("xls")}
+              onPress={() => { setExportFormat("xls"); setExportPeriodVisible(true); }}
             />
           </View>
         </View>
       </ScrollView>
+
+      <Modal
+        transparent
+        visible={exportPeriodVisible}
+        animationType="slide"
+        onRequestClose={() => setExportPeriodVisible(false)}
+      >
+        <View style={[styles.periodModalOverlay, { paddingBottom: insets.bottom }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setExportPeriodVisible(false)} />
+          <View style={styles.periodSheet}>
+            <View style={styles.periodSheetHandle} />
+            <Text style={styles.periodSheetTitle}>Choose report period</Text>
+            <Text style={styles.periodSheetSubtitle}>Select which transactions to include.</Text>
+            {([
+              ["weekly", "Weekly", "This week, Monday through Sunday"],
+              ["monthly", "Monthly", "This calendar month"],
+              ["yearly", "Yearly", "This calendar year"],
+              ["all", "All transactions", "Every transaction in your account"],
+            ] as const).map(([value, title, subtitle]) => (
+              <Pressable
+                key={value}
+                onPress={() => void chooseExportPeriod(value)}
+                style={({ pressed }) => [styles.periodOption, pressed && styles.periodOptionPressed]}
+              >
+                <View style={styles.periodOptionText}>
+                  <Text style={styles.periodOptionTitle}>{title}</Text>
+                  <Text style={styles.periodOptionSubtitle}>{subtitle}</Text>
+                </View>
+                <Text style={styles.periodOptionChevron}>›</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -420,7 +515,7 @@ export function TableHeader() {
 export function TransactionRow({
   item,
 }: {
-  item: (typeof transactions)[number];
+  item: Transaction;
 }) {
   const isIncome = item.kind === "Income";
   const Icon = isIncome ? ArrowDownLeft : ArrowUpRight;
@@ -539,7 +634,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
   sectionSub: { color: colors.muted, fontSize: 10, marginTop: 3 },
-  seeMore: { color: colors.blue, fontSize: 13, fontWeight: "700" },
   chartCard: {
     backgroundColor: colors.white,
     borderRadius: 18,
@@ -709,4 +803,43 @@ const styles = StyleSheet.create({
   },
   exportLabel: { color: colors.blue, fontWeight: "900", fontSize: 12 },
   exportDetail: { color: colors.muted, fontSize: 8, marginTop: 3 },
+  periodModalOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(16,36,94,0.28)",
+  },
+  periodSheet: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 25,
+    borderTopRightRadius: 25,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 30,
+  },
+  periodSheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#D9DEEA",
+    alignSelf: "center",
+    marginBottom: 17,
+  },
+  periodSheetTitle: { color: colors.text, fontSize: 19, fontWeight: "800" },
+  periodSheetSubtitle: { color: colors.muted, fontSize: 11, marginTop: 5, marginBottom: 14 },
+  periodOption: {
+    minHeight: 63,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: "#FBFCFF",
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+  },
+  periodOptionPressed: { opacity: 0.7, backgroundColor: "#F3F6FF" },
+  periodOptionText: { flex: 1 },
+  periodOptionTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
+  periodOptionSubtitle: { color: colors.muted, fontSize: 10, marginTop: 4 },
+  periodOptionChevron: { color: colors.blue, fontSize: 23, marginLeft: 10 },
 });

@@ -1,16 +1,24 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { House, ReceiptText, UserRound, type LucideIcon } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import AccountScreen from './AccountScreen';
-import ExpenseScreen from './ExpenseScreen';
-import HomeScreen from './HomeScreen';
-import { colors } from '../constants/theme';
-import { transactions as sampleTransactions, type Transaction } from '../data/transactions';
+import { useEffect, useState } from "react";
+import type { User } from "firebase/auth";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  House,
+  ReceiptText,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import AccountScreen from "./AccountScreen";
+import ExpenseScreen from "./ExpenseScreen";
+import HomeScreen from "./HomeScreen";
+import { colors } from "../constants/theme";
+import type { Transaction } from "../data/transactions";
+import { addTransaction, listenToTransactions } from "../services/firebase";
 
-type Tab = 'Home' | 'Expense' | 'Account';
+type Tab = "Home" | "Expense" | "Account";
 
 type MainTabScreenProps = {
+  user: User;
   onSignOut: () => void;
 };
 
@@ -20,20 +28,56 @@ const tabIcons: Record<Tab, LucideIcon> = {
   Account: UserRound,
 };
 
-export default function MainTabScreen({ onSignOut }: MainTabScreenProps) {
-  const [activeTab, setActiveTab] = useState<Tab>('Home');
-  const [transactions, setTransactions] = useState<Transaction[]>(sampleTransactions);
+export default function MainTabScreen({ user, onSignOut }: MainTabScreenProps) {
+  const [activeTab, setActiveTab] = useState<Tab>("Home");
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const insets = useSafeAreaInsets();
+
+  useEffect(
+    () =>
+      listenToTransactions(user.uid, setTransactions, (error) => {
+        Alert.alert("Could not load transactions", error.message);
+      }),
+    [user.uid],
+  );
+
+  const saveTransaction = async (transaction: Transaction) => {
+    try {
+      await addTransaction(user.uid, transaction);
+    } catch {
+      Alert.alert(
+        "Could not save transaction",
+        "Check your internet connection and database rules, then try again.",
+      );
+    }
+  };
 
   return (
     <View style={styles.root}>
       <View style={styles.content}>
-        {activeTab === 'Home' ? <HomeScreen transactions={transactions} onViewAll={() => setActiveTab('Expense')} /> : null}
-        {activeTab === 'Expense' ? <ExpenseScreen transactions={transactions} onAdd={(transaction) => setTransactions((current) => [transaction, ...current])} /> : null}
-        {activeTab === 'Account' ? <AccountScreen onSignOut={onSignOut} /> : null}
+        {activeTab === "Home" ? (
+          <HomeScreen
+            transactions={transactions}
+            onViewAll={() => setActiveTab("Expense")}
+          />
+        ) : null}
+        {activeTab === "Expense" ? (
+          <ExpenseScreen
+            transactions={transactions}
+            onAdd={(transaction) => void saveTransaction(transaction)}
+          />
+        ) : null}
+        {activeTab === "Account" ? (
+          <AccountScreen user={user} onSignOut={onSignOut} />
+        ) : null}
       </View>
-      <View style={[styles.tabDock, { marginBottom: Math.max(insets.bottom + 10, 10) }]}>
-        {(['Home', 'Expense', 'Account'] as const).map((tab) => {
+      <View
+        style={[
+          styles.tabDock,
+          { marginBottom: Math.max(insets.bottom + 10, 10) },
+        ]}
+      >
+        {(["Home", "Expense", "Account"] as const).map((tab) => {
           const selected = activeTab === tab;
           const TabIcon = tabIcons[tab];
           return (
@@ -45,10 +89,20 @@ export default function MainTabScreen({ onSignOut }: MainTabScreenProps) {
               onPress={() => setActiveTab(tab)}
               style={styles.tabButton}
             >
-              <View style={[styles.iconBubble, selected && styles.selectedBubble]}>
-                <TabIcon size={21} strokeWidth={selected ? 2.5 : 2} color={selected ? colors.blue : '#A8B0C0'} />
+              <View
+                style={[styles.iconBubble, selected && styles.selectedBubble]}
+              >
+                <TabIcon
+                  size={21}
+                  strokeWidth={selected ? 2.5 : 2}
+                  color={selected ? colors.blue : "#A8B0C0"}
+                />
               </View>
-              <Text style={[styles.tabLabel, selected && styles.selectedTabLabel]}>{tab}</Text>
+              <Text
+                style={[styles.tabLabel, selected && styles.selectedTabLabel]}
+              >
+                {tab}
+              </Text>
             </Pressable>
           );
         })}
@@ -65,17 +119,28 @@ const styles = StyleSheet.create({
     marginHorizontal: 22,
     borderRadius: 20,
     backgroundColor: colors.white,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    shadowColor: '#17234B',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    shadowColor: "#17234B",
     shadowOpacity: 0.13,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 7 },
     elevation: 8,
   },
-  tabButton: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%' },
-  iconBubble: { width: 36, height: 34, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  tabButton: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    height: "100%",
+  },
+  iconBubble: {
+    width: 36,
+    height: 34,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   selectedBubble: {
     width: 48,
     height: 48,
@@ -83,14 +148,14 @@ const styles = StyleSheet.create({
     marginBottom: 5,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#E6EAF2',
-    shadowColor: '#17234B',
+    borderColor: "#E6EAF2",
+    shadowColor: "#17234B",
     shadowOpacity: 0.15,
     shadowRadius: 7,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
     borderRadius: 24,
   },
-  tabLabel: { color: '#9AA4B5', fontSize: 10, fontWeight: '600', marginTop: 1 },
-  selectedTabLabel: { color: colors.blue, fontWeight: '800' },
+  tabLabel: { color: "#9AA4B5", fontSize: 10, fontWeight: "600", marginTop: 1 },
+  selectedTabLabel: { color: colors.blue, fontWeight: "800" },
 });

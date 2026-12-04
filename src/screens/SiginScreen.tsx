@@ -1,16 +1,16 @@
-import { useState } from 'react';
-import { View } from 'react-native';
-import { Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react-native';
+import { useState } from "react";
+import { View } from "react-native";
+import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react-native";
 import {
   ActionButton,
   AuthScreenLayout,
-  FieldError,
   FormIntro,
   InputField,
-  Notice,
   SwitchPrompt,
-} from '../components/AuthComponents';
-import { colors, emailPattern } from '../constants/theme';
+  useToast,
+} from "../components/AuthComponents";
+import { colors, emailPattern } from "../constants/theme";
+import { register } from "../services/firebase";
 
 type SiginScreenProps = {
   onBack: () => void;
@@ -18,33 +18,54 @@ type SiginScreenProps = {
 };
 
 export default function SiginScreen({ onBack, onSignIn }: SiginScreenProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [emailError, setEmailError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [confirmPasswordError, setConfirmPasswordError] = useState('');
-  const [notice, setNotice] = useState('');
+  const showToast = useToast();
+  const [busy, setBusy] = useState(false);
 
-  const submitSignup = () => {
+  const submitSignup = async () => {
+    if (!name.trim()) {
+      showToast("Enter your name.", "error");
+      return;
+    }
     const nextEmailError = !email.trim()
-      ? 'Enter your email address.'
+      ? "Enter your email address."
       : !emailPattern.test(email.trim())
-        ? 'Enter a valid email address.'
-        : '';
+        ? "Enter a valid email address."
+        : "";
     const nextPasswordError =
-      password.length < 8 ? 'Use at least 8 characters for your password.' : '';
+      password.length < 8 ? "Use at least 8 characters for your password." : "";
     const nextConfirmPasswordError =
-      confirmPassword !== password ? 'Your passwords do not match.' : '';
+      confirmPassword !== password ? "Your passwords do not match." : "";
 
-    setEmailError(nextEmailError);
-    setPasswordError(nextPasswordError);
-    setConfirmPasswordError(nextConfirmPasswordError);
-    setNotice('');
+    const validationError =
+      nextEmailError || nextPasswordError || nextConfirmPasswordError;
 
-    if (!nextEmailError && !nextPasswordError && !nextConfirmPasswordError) {
-      setNotice('Your details are ready. Connect an authentication provider to create your account.');
+    if (validationError) {
+      showToast(validationError, "error");
+      return;
+    }
+    {
+      setBusy(true);
+      try {
+        await register(email, password, name);
+        showToast("Your account was created successfully.", "success");
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        showToast(
+          code === "auth/email-already-in-use"
+            ? "An account already exists for this email."
+            : code === "auth/network-request-failed"
+              ? "Check your internet connection and try again."
+              : "Unable to create your account. Please try again.",
+          "error",
+        );
+      } finally {
+        setBusy(false);
+      }
     }
   };
 
@@ -57,62 +78,60 @@ export default function SiginScreen({ onBack, onSignIn }: SiginScreenProps) {
       />
       <View>
         <InputField
+          label="Full name"
+          icon={<UserRound size={18} color={colors.blue} strokeWidth={2} />}
+          value={name}
+          onChangeText={setName}
+          placeholder="Your name"
+          autoComplete="name"
+          textContentType="name"
+        />
+        <InputField
           label="Email address"
           icon={<Mail size={18} color={colors.blue} strokeWidth={2} />}
           value={email}
-          onChangeText={(value) => {
-            setEmail(value);
-            setEmailError('');
-            setNotice('');
-          }}
+          onChangeText={setEmail}
           placeholder="you@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
           textContentType="emailAddress"
         />
-        {emailError ? <FieldError message={emailError} /> : null}
         <InputField
           label="Password"
           icon={<LockKeyhole size={18} color={colors.blue} strokeWidth={2} />}
           value={password}
-          onChangeText={(value) => {
-            setPassword(value);
-            setPasswordError('');
-            setNotice('');
-          }}
+          onChangeText={setPassword}
           placeholder="At least 8 characters"
           secureTextEntry={!passwordVisible}
           autoCapitalize="none"
           autoComplete="new-password"
           textContentType="newPassword"
           trailingAction={{
-            label: passwordVisible ? 'Hide' : 'Show',
-            icon: passwordVisible
-              ? <EyeOff size={19} color={colors.blue} />
-              : <Eye size={19} color={colors.blue} />,
+            label: passwordVisible ? "Hide" : "Show",
+            icon: passwordVisible ? (
+              <EyeOff size={19} color={colors.blue} />
+            ) : (
+              <Eye size={19} color={colors.blue} />
+            ),
             onPress: () => setPasswordVisible((visible) => !visible),
           }}
         />
-        {passwordError ? <FieldError message={passwordError} /> : null}
         <InputField
           label="Confirm password"
           icon={<LockKeyhole size={18} color={colors.blue} strokeWidth={2} />}
           value={confirmPassword}
-          onChangeText={(value) => {
-            setConfirmPassword(value);
-            setConfirmPasswordError('');
-            setNotice('');
-          }}
+          onChangeText={setConfirmPassword}
           placeholder="Re-enter your password"
           secureTextEntry={!passwordVisible}
           autoCapitalize="none"
           autoComplete="new-password"
           textContentType="newPassword"
         />
-        {confirmPasswordError ? <FieldError message={confirmPasswordError} /> : null}
-        <ActionButton label="Create account" onPress={submitSignup} />
-        <Notice message={notice} />
+        <ActionButton
+          label={busy ? "Creating account…" : "Create account"}
+          onPress={() => void submitSignup()}
+        />
         <SwitchPrompt
           prompt="Already have an account?"
           link="Sign in"

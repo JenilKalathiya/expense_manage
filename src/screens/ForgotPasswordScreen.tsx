@@ -1,16 +1,16 @@
-import { useState } from 'react';
-import { View } from 'react-native';
-import { Mail } from 'lucide-react-native';
+import { useState } from "react";
+import { View } from "react-native";
+import { Mail } from "lucide-react-native";
 import {
   ActionButton,
   AuthScreenLayout,
-  FieldError,
   FormIntro,
   InputField,
-  Notice,
   SwitchPrompt,
-} from '../components/AuthComponents';
-import { colors, emailPattern } from '../constants/theme';
+  useToast,
+} from "../components/AuthComponents";
+import { colors, emailPattern } from "../constants/theme";
+import { resetPassword } from "../services/firebase";
 
 type ForgotPasswordScreenProps = {
   onBack: () => void;
@@ -21,22 +21,35 @@ export default function ForgotPasswordScreen({
   onBack,
   onSignIn,
 }: ForgotPasswordScreenProps) {
-  const [email, setEmail] = useState('');
-  const [emailError, setEmailError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [email, setEmail] = useState("");
+  const showToast = useToast();
+  const [busy, setBusy] = useState(false);
 
-  const submitPasswordReset = () => {
+  const submitPasswordReset = async () => {
     const nextEmailError = !email.trim()
-      ? 'Enter your email address.'
+      ? "Enter your email address."
       : !emailPattern.test(email.trim())
-        ? 'Enter a valid email address.'
-        : '';
-    setEmailError(nextEmailError);
-    setNotice(
-      nextEmailError
-        ? ''
-        : 'Password reset is ready to connect to your email authentication provider.',
-    );
+        ? "Enter a valid email address."
+        : "";
+    if (nextEmailError) {
+      showToast(nextEmailError, "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      await resetPassword(email);
+      showToast(
+        "If an account exists for this email, a password reset link has been sent.",
+        "success",
+      );
+    } catch {
+      showToast(
+        "Unable to send the reset link. Check your connection and try again.",
+        "error",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -51,20 +64,17 @@ export default function ForgotPasswordScreen({
           label="Email address"
           icon={<Mail size={18} color={colors.blue} strokeWidth={2} />}
           value={email}
-          onChangeText={(value) => {
-            setEmail(value);
-            setEmailError('');
-            setNotice('');
-          }}
+          onChangeText={setEmail}
           placeholder="you@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
           textContentType="emailAddress"
         />
-        {emailError ? <FieldError message={emailError} /> : null}
-        <ActionButton label="Send reset link" onPress={submitPasswordReset} />
-        <Notice message={notice} />
+        <ActionButton
+          label={busy ? "Sending…" : "Send reset link"}
+          onPress={() => void submitPasswordReset()}
+        />
         <SwitchPrompt
           prompt="Remember your password?"
           link="Sign in"

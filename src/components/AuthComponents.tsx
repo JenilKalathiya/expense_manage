@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import type { ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,9 +11,63 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, CircleCheck, CircleX, Info, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../constants/theme';
+
+type ToastType = 'info' | 'error' | 'success';
+type ToastData = { message: string; type: ToastType; id: number };
+const ToastContext = createContext<(message: string, type?: ToastType) => void>(() => {});
+
+export function useToast() {
+  return useContext(ToastContext);
+}
+
+export function AuthToastProvider({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const showToast = useCallback((message: string, type: ToastType = 'info') => {
+    setToast({ message, type, id: Date.now() });
+  }, []);
+
+  return (
+    <ToastContext.Provider value={showToast}>
+      <View style={styles.toastHost} pointerEvents="box-none">
+        {children}
+        {toast ? <Toast key={toast.id} toast={toast} top={insets.top + 10} onDismiss={() => setToast(null)} /> : null}
+      </View>
+    </ToastContext.Provider>
+  );
+}
+
+function Toast({ toast, top, onDismiss }: { toast: ToastData; top: number; onDismiss: () => void }) {
+  const palette = toast.type === 'success'
+    ? { color: '#2CCB83', background: '#E8FBF2', icon: CircleCheck }
+    : toast.type === 'error'
+      ? { color: '#F07179', background: '#FFF0F1', icon: CircleX }
+      : { color: '#45C8E8', background: '#EAF9FD', icon: Info };
+  const Icon = palette.icon;
+
+  useEffect(() => {
+    const timeout = setTimeout(onDismiss, 3800);
+    return () => clearTimeout(timeout);
+  }, [onDismiss]);
+
+  return (
+    <View accessibilityRole="alert" style={[styles.toastCard, { top }]}>
+      <View style={[styles.toastIcon, { backgroundColor: palette.background, borderColor: `${palette.color}33` }]}>
+        <Icon size={20} color={palette.color} strokeWidth={2.2} />
+      </View>
+      <Text style={styles.toastText}>{toast.message}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notification" onPress={onDismiss} hitSlop={10} style={styles.toastDismiss}>
+        <X size={14} color="#7D8795" strokeWidth={2.4} />
+      </Pressable>
+      <View style={styles.toastTrack}>
+        <View style={[styles.toastProgress, { backgroundColor: palette.color }]} />
+      </View>
+    </View>
+  );
+}
 
 type AuthScreenLayoutProps = {
   children: ReactNode;
@@ -121,10 +175,6 @@ export function InputField({ label, icon, trailingAction, ...inputProps }: Input
   );
 }
 
-export function FieldError({ message }: { message: string }) {
-  return <Text style={styles.errorText}>{message}</Text>;
-}
-
 export function ActionButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable
@@ -134,16 +184,6 @@ export function ActionButton({ label, onPress }: { label: string; onPress: () =>
     >
       <Text style={styles.primaryButtonText}>{label}</Text>
     </Pressable>
-  );
-}
-
-export function Notice({ message }: { message: string }) {
-  if (!message) return null;
-
-  return (
-    <View accessibilityRole="alert" style={styles.notice}>
-      <Text style={styles.noticeText}>{message}</Text>
-    </View>
   );
 }
 
@@ -181,6 +221,33 @@ export function PasswordLabel({
 }
 
 const styles = StyleSheet.create({
+  toastHost: { flex: 1 },
+  toastCard: {
+    position: 'absolute',
+    zIndex: 1000,
+    left: 18,
+    right: 18,
+    minHeight: 76,
+    paddingHorizontal: 14,
+    paddingTop: 13,
+    paddingBottom: 17,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E9EDF3',
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: '#24324A',
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 9,
+  },
+  toastIcon: { width: 37, height: 37, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  toastText: { flex: 1, color: '#4E5868', fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  toastDismiss: { width: 25, height: 25, borderRadius: 13, backgroundColor: '#F0F2F5', alignItems: 'center', justifyContent: 'center', marginLeft: 7 },
+  toastTrack: { position: 'absolute', bottom: 7, left: 15, right: 15, height: 3, borderRadius: 2, backgroundColor: '#EFF1F4', overflow: 'hidden' },
+  toastProgress: { width: '100%', height: '100%' },
   safeArea: {
     flex: 1,
     backgroundColor: colors.canvas,

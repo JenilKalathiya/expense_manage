@@ -56,7 +56,7 @@ export default function ExpenseScreen({ transactions, onAdd }: Props) {
   const [filter, setFilter] = useState("All");
   const [adding, setAdding] = useState(false);
   const filters = useMemo(
-    () => [
+    () => Array.from(new Set([
       "All",
       "Income",
       "Expense",
@@ -64,7 +64,7 @@ export default function ExpenseScreen({ transactions, onAdd }: Props) {
       ...Array.from(new Set(transactions.map((item) => item.category))).sort(
         (a, b) => a.localeCompare(b),
       ),
-    ],
+    ])),
     [transactions],
   );
   const visibleTransactions = useMemo(() => {

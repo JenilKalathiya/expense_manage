@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { User } from "firebase/auth";
 import { StatusBar } from "expo-status-bar";
 import {
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -16,26 +16,43 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import {
   Camera,
-  ChartNoAxesCombined,
   ChevronRight,
-  IndianRupee,
+  ImagePlus,
   LockKeyhole,
   LogOut,
   Pencil,
+  Trash2,
   X,
   type LucideIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../constants/theme";
+import { useToast } from "../components/AuthComponents";
+import {
+  changeUserPassword,
+  listenToProfile,
+  saveProfilePhoto,
+  saveUserProfile,
+  type UserProfile,
+} from "../services/firebase";
 
-type AccountScreenProps = { onSignOut: () => void };
-type ModalType = "profile" | "password" | null;
+type AccountScreenProps = { user: User; onSignOut: () => void };
+type ModalType = "profile" | "password" | "photo" | null;
 
-export default function AccountScreen({ onSignOut }: AccountScreenProps) {
+export default function AccountScreen({ user, onSignOut }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
-  const [name, setName] = useState("Expense User");
-  const [email, setEmail] = useState("user@example.com");
-  const [photo, setPhoto] = useState<string | null>(null);
+  const showToast = useToast();
+  const [profile, setProfile] = useState<UserProfile>({
+    name: user.displayName ?? "Expense User",
+    email: user.email ?? "",
+    photoBase64: null,
+    photoMimeType: null,
+    photoURL: user.photoURL,
+  });
+  const { name, email } = profile;
+  const photo = profile.photoBase64
+    ? `data:${profile.photoMimeType ?? "image/jpeg"};base64,${profile.photoBase64}`
+    : profile.photoURL ?? user.photoURL;
   const [modal, setModal] = useState<ModalType>(null);
   const [draftName, setDraftName] = useState(name);
   const [draftEmail, setDraftEmail] = useState(email);
@@ -43,14 +60,54 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  useEffect(
+    () =>
+      listenToProfile(user.uid, (saved) => {
+        if (saved) setProfile(saved);
+      }),
+    [user.uid],
+  );
+
   const selectPhoto = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.85,
-    });
-    if (!result.canceled) setPhoto(result.assets[0].uri);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+        base64: true,
+      });
+      if (!result.canceled) {
+        const asset = result.assets[0];
+        const encodedImage = asset.base64;
+        if (!encodedImage) throw new Error("The selected image could not be encoded.");
+        const mimeType = asset.mimeType ?? "image/jpeg";
+        await saveProfilePhoto(user.uid, encodedImage, mimeType);
+        setProfile((current) => ({ ...current, photoBase64: encodedImage, photoMimeType: mimeType, photoURL: null }));
+        setModal(null);
+        showToast("Profile image saved successfully.", "success");
+      }
+    } catch {
+      setModal(null);
+      showToast("Could not save that image. Check your connection and try again.", "error");
+    }
+  };
+
+  const removePhoto = async () => {
+    try {
+      await saveProfilePhoto(user.uid, null, null);
+      setProfile((current) => ({ ...current, photoBase64: null, photoMimeType: null, photoURL: null }));
+      setModal(null);
+      showToast("Profile image removed successfully.", "success");
+    } catch {
+      setModal(null);
+      showToast("Could not remove the profile image. Check your connection and try again.", "error");
+    }
+  };
+
+  const openImagePicker = () => {
+    setModal(null);
+    setTimeout(() => void selectPhoto(), 250);
   };
 
   const openProfileEditor = () => {
@@ -59,40 +116,55 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
     setModal("profile");
   };
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     if (!draftName.trim() || !draftEmail.trim() || !draftEmail.includes("@")) {
-      Alert.alert(
-        "Check your details",
-        "Enter your name and a valid email address.",
-      );
+      setModal(null);
+      showToast("Enter your name and a valid email address.", "error");
       return;
     }
-    setName(draftName.trim());
-    setEmail(draftEmail.trim());
-    setModal(null);
-    Alert.alert("Profile updated", "Your profile details have been updated.");
+    try {
+      const updated = {
+        ...profile,
+        name: draftName.trim(),
+        email: draftEmail.trim(),
+      };
+      await saveUserProfile(user, updated);
+      setProfile(updated);
+      setModal(null);
+      showToast("Your profile was updated successfully.", "success");
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      setModal(null);
+      showToast(
+        code === "auth/requires-recent-login"
+          ? "Sign in again before changing your email."
+          : "Check your connection and try again.",
+        "error",
+      );
+    }
   };
 
-  const savePassword = () => {
+  const savePassword = async () => {
     if (
       !currentPassword ||
       newPassword.length < 8 ||
       newPassword !== confirmPassword
     ) {
-      Alert.alert(
-        "Check your password",
-        "Enter your current password, then a matching new password with at least 8 characters.",
-      );
+      setModal(null);
+      showToast("Enter your current password and a matching new password with at least 8 characters.", "error");
       return;
     }
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setModal(null);
-    Alert.alert(
-      "Password changed",
-      "Your password was changed for this demo session.",
-    );
+    try {
+      await changeUserPassword(user, currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setModal(null);
+      showToast("Your password was updated successfully.", "success");
+    } catch {
+      setModal(null);
+      showToast("Check your current password and connection, then try again.", "error");
+    }
   };
 
   return (
@@ -107,7 +179,7 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
       >
         <View style={styles.profileCard}>
           <Pressable
-            onPress={() => void selectPhoto()}
+            onPress={() => setModal("photo")}
             accessibilityRole="button"
             accessibilityLabel="Change profile photo"
           >
@@ -182,7 +254,8 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
       >
         <KeyboardAvoidingView
           style={[styles.modalOverlay, { paddingBottom: insets.bottom }]}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={0}
         >
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -192,13 +265,47 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeading}>
               <Text style={styles.sheetTitle}>
-                {modal === "profile" ? "Edit profile" : "Change password"}
+                {modal === "profile" ? "Edit profile" : modal === "photo" ? "Profile image" : "Change password"}
               </Text>
               <Pressable onPress={() => setModal(null)}>
                 <X size={22} color={colors.muted} />
               </Pressable>
             </View>
-            {modal === "profile" ? (
+            <ScrollView
+              style={styles.sheetContent}
+              contentContainerStyle={styles.sheetScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+            >
+            {modal === "photo" ? (
+              <View style={styles.photoOptions}>
+                <Pressable onPress={openImagePicker} style={styles.photoOption}>
+                  <View style={styles.photoOptionIcon}>
+                    <ImagePlus size={18} color={colors.blue} />
+                  </View>
+                  <View style={styles.photoOptionText}>
+                    <Text style={styles.photoOptionTitle}>Select profile image</Text>
+                    <Text style={styles.photoOptionSubtitle}>Choose an image from your library</Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.muted} />
+                </Pressable>
+                <Pressable
+                  onPress={() => void removePhoto()}
+                  disabled={!profile.photoBase64 && !profile.photoURL}
+                  style={[styles.photoOption, !profile.photoBase64 && !profile.photoURL && styles.photoOptionDisabled]}
+                >
+                  <View style={[styles.photoOptionIcon, styles.removePhotoIcon]}>
+                    <Trash2 size={18} color="#D94848" />
+                  </View>
+                  <View style={styles.photoOptionText}>
+                    <Text style={[styles.photoOptionTitle, styles.removePhotoText]}>Remove profile image</Text>
+                    <Text style={styles.photoOptionSubtitle}>Use your name initial instead</Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.muted} />
+                </Pressable>
+              </View>
+            ) : modal === "profile" ? (
               <>
                 <Text style={styles.inputLabel}>FULL NAME</Text>
                 <TextInput
@@ -217,7 +324,7 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
                   style={styles.input}
                 />
                 <Pressable
-                  onPress={() => void selectPhoto()}
+                  onPress={() => setModal("photo")}
                   style={styles.photoLink}
                 >
                   <Text style={styles.photoLinkText}>
@@ -255,6 +362,7 @@ export default function AccountScreen({ onSignOut }: AccountScreenProps) {
                 <PrimaryButton label="Update password" onPress={savePassword} />
               </>
             )}
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -412,6 +520,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(16,36,94,0.28)",
   },
   sheet: {
+    maxHeight: "90%",
     backgroundColor: colors.white,
     borderTopLeftRadius: 25,
     borderTopRightRadius: 25,
@@ -419,6 +528,8 @@ const styles = StyleSheet.create({
     paddingTop: 11,
     paddingBottom: 30,
   },
+  sheetContent: { flexShrink: 1 },
+  sheetScrollContent: { paddingBottom: 2 },
   sheetHandle: {
     width: 38,
     height: 4,
@@ -455,6 +566,32 @@ const styles = StyleSheet.create({
   },
   photoLink: { alignSelf: "flex-start", paddingVertical: 12 },
   photoLinkText: { color: colors.blue, fontSize: 11, fontWeight: "700" },
+  photoOptions: { gap: 8, paddingBottom: 8 },
+  photoOption: {
+    minHeight: 66,
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: "#FBFCFF",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  photoOptionDisabled: { opacity: 0.45 },
+  photoOptionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "#EAF0FF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 11,
+  },
+  removePhotoIcon: { backgroundColor: "#FFF0F0" },
+  photoOptionText: { flex: 1 },
+  photoOptionTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
+  photoOptionSubtitle: { color: colors.muted, fontSize: 10, marginTop: 4 },
+  removePhotoText: { color: "#D94848" },
   primaryButton: {
     height: 49,
     alignItems: "center",

@@ -1,23 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AuthToastProvider } from './src/components/AuthComponents';
+import type { User } from 'firebase/auth';
 import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import MainTabScreen from './src/screens/MainTabScreen';
 import SiginScreen from './src/screens/SiginScreen';
 import SplashScreen from './src/screens/SplaseScreen';
+import { logout, subscribeToAuth } from './src/services/firebase';
 
 type Screen = 'splash' | 'login' | 'signup' | 'forgot' | 'home';
 
 export default function App() {
   return (
     <SafeAreaProvider>
-      <AppContent />
+      <AuthToastProvider>
+        <AppContent />
+      </AuthToastProvider>
     </SafeAreaProvider>
   );
 }
 
 function AppContent() {
   const [screen, setScreen] = useState<Screen>('splash');
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    return subscribeToAuth((nextUser) => {
+      setUser(nextUser);
+      setScreen(nextUser ? 'home' : 'splash');
+      setAuthReady(true);
+    });
+  }, []);
+
+  if (!authReady) {
+    return <SplashScreen onCreateAccount={() => {}} onSignIn={() => {}} />;
+  }
 
   if (screen === 'splash') {
     return (
@@ -40,7 +59,7 @@ function AppContent() {
   }
 
   if (screen === 'home') {
-    return <MainTabScreen onSignOut={() => setScreen('splash')} />;
+    return user ? <MainTabScreen user={user} onSignOut={() => void logout()} /> : null;
   }
 
   if (screen === 'signup') {
