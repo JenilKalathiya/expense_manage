@@ -7,6 +7,7 @@ export type Transaction = {
   date: string;
   amount: number;
   kind: TransactionKind;
+  budgetId?: string;
 };
 
 export const transactions: Transaction[] = [

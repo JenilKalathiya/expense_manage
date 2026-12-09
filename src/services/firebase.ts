@@ -29,6 +29,8 @@ import {
 import { Platform } from "react-native";
 import type { Transaction } from "../data/transactions";
 
+export type Budget = { id: string; amount: number; type: string; remark: string; createdAt: number };
+
 const firebaseConfig = {
   apiKey: "AIzaSyAJW9sq05xGr5AP5kGxqcj67TlzQbvnsIQ",
   authDomain: "expense-manage-520a5.firebaseapp.com",
@@ -137,6 +139,33 @@ export async function addTransaction(uid: string, transaction: Transaction) {
   const itemRef = push(ref(database, `users/${uid}/transactions`));
   const { id: _localId, ...data } = transaction;
   await set(itemRef, data);
+}
+
+export function listenToBudgets(uid: string, callback: (items: Budget[]) => void, onError: (error: Error) => void) {
+  return onValue(ref(database, `users/${uid}/budgets`), (snapshot) => {
+    const value = snapshot.val() as Record<string, Omit<Budget, "id">> | null;
+    callback(value ? Object.entries(value).map(([id, item]) => ({ ...item, id })) : []);
+  }, onError);
+}
+
+export async function addBudget(uid: string, budget: Omit<Budget, "id">) {
+  const itemRef = push(ref(database, `users/${uid}/budgets`));
+  await set(itemRef, budget);
+  return itemRef.key!;
+}
+
+export async function addBudgetTransaction(uid: string, budgetId: string, transaction: Transaction) {
+  const itemRef = push(ref(database, `users/${uid}/budgetTransactions/${budgetId}`));
+  const { id: _localId, ...data } = transaction;
+  const accountRef = push(ref(database, `users/${uid}/transactions`));
+  await Promise.all([set(itemRef, data), set(accountRef, { ...data, budgetId })]);
+}
+
+export function listenToBudgetTransactions(uid: string, budgetId: string, callback: (items: Transaction[]) => void, onError: (error: Error) => void) {
+  return onValue(ref(database, `users/${uid}/budgetTransactions/${budgetId}`), (snapshot) => {
+    const value = snapshot.val() as Record<string, Omit<Transaction, "id">> | null;
+    callback(value ? Object.entries(value).map(([id, item]) => ({ ...item, id })) : []);
+  }, onError);
 }
 
 export async function saveUserProfile(user: User, profile: UserProfile) {

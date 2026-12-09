@@ -4,6 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   House,
   ReceiptText,
+  WalletCards,
   UserRound,
   type LucideIcon,
 } from "lucide-react-native";
@@ -14,8 +15,11 @@ import HomeScreen from "./HomeScreen";
 import { colors } from "../constants/theme";
 import type { Transaction } from "../data/transactions";
 import { addTransaction, listenToTransactions } from "../services/firebase";
+import { addBudget, addBudgetTransaction, listenToBudgets, listenToBudgetTransactions, type Budget } from "../services/firebase";
+import BudgetScreen from "./BudgetScreen";
+import BudgetDetails from "./BudgetDetails";
 
-type Tab = "Home" | "Expense" | "Account";
+type Tab = "Home" | "Expense" | "Budget" | "Account";
 
 type MainTabScreenProps = {
   user: User;
@@ -25,12 +29,16 @@ type MainTabScreenProps = {
 const tabIcons: Record<Tab, LucideIcon> = {
   Home: House,
   Expense: ReceiptText,
+  Budget: WalletCards,
   Account: UserRound,
 };
 
 export default function MainTabScreen({ user, onSignOut }: MainTabScreenProps) {
   const [activeTab, setActiveTab] = useState<Tab>("Home");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
+  const [budgetTransactions, setBudgetTransactions] = useState<Transaction[]>([]);
   const insets = useSafeAreaInsets();
 
   useEffect(
@@ -40,6 +48,12 @@ export default function MainTabScreen({ user, onSignOut }: MainTabScreenProps) {
       }),
     [user.uid],
   );
+
+  useEffect(() => listenToBudgets(user.uid, setBudgets, (error) => Alert.alert("Could not load budgets", error.message)), [user.uid]);
+  useEffect(() => {
+    if (!selectedBudget) return;
+    return listenToBudgetTransactions(user.uid, selectedBudget.id, setBudgetTransactions, (error) => Alert.alert("Could not load budget transactions", error.message));
+  }, [selectedBudget, user.uid]);
 
   const saveTransaction = async (transaction: Transaction) => {
     try {
@@ -52,22 +66,31 @@ export default function MainTabScreen({ user, onSignOut }: MainTabScreenProps) {
     }
   };
 
+  const saveBudgetTransaction = async (transaction: Transaction) => {
+    if (!selectedBudget) return;
+    await addBudgetTransaction(user.uid, selectedBudget.id, transaction);
+  };
+
   return (
     <View style={styles.root}>
       <View style={styles.content}>
-        {activeTab === "Home" ? (
+        {selectedBudget ? <BudgetDetails budget={selectedBudget} transactions={budgetTransactions} onBack={() => { setBudgetTransactions([]); setSelectedBudget(null); }} onAdd={saveBudgetTransaction} /> : null}
+        {!selectedBudget && activeTab === "Home" ? (
           <HomeScreen
             transactions={transactions}
             onViewAll={() => setActiveTab("Expense")}
           />
         ) : null}
-        {activeTab === "Expense" ? (
+        {!selectedBudget && activeTab === "Expense" ? (
           <ExpenseScreen
             transactions={transactions}
             onAdd={(transaction) => void saveTransaction(transaction)}
           />
         ) : null}
-        {activeTab === "Account" ? (
+        {!selectedBudget && activeTab === "Budget" ? (
+          <BudgetScreen budgets={budgets} spentByBudget={Object.fromEntries(budgets.map((budget) => [budget.id, transactions.filter((item) => item.budgetId === budget.id && item.kind === "Expense").reduce((sum, item) => sum + item.amount, 0)]))} onAdd={(budget) => { void addBudget(user.uid, budget).catch(() => Alert.alert("Could not save budget", "Check your internet connection and database rules, then try again.")); }} onOpen={(budget) => { setBudgetTransactions([]); setSelectedBudget(budget); }} />
+        ) : null}
+        {!selectedBudget && activeTab === "Account" ? (
           <AccountScreen user={user} onSignOut={onSignOut} />
         ) : null}
       </View>
@@ -77,7 +100,7 @@ export default function MainTabScreen({ user, onSignOut }: MainTabScreenProps) {
           { marginBottom: Math.max(insets.bottom + 10, 10) },
         ]}
       >
-        {(["Home", "Expense", "Account"] as const).map((tab) => {
+        {(["Home", "Expense", "Budget", "Account"] as const).map((tab) => {
           const selected = activeTab === tab;
           const TabIcon = tabIcons[tab];
           return (
